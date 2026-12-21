@@ -70,14 +70,15 @@
 
 <div id="bar">
   <div class="grid">
+    <button class="btn" id="shot" type="button">撮影</button>
     <label class="btn" for="file">画像を選ぶ</label>
     <input type="file" id="file" accept="image/*" hidden>
-    <button class="btn" id="lock" type="button" aria-pressed="false">固定</button>
-    <button class="btn" id="reset" type="button">位置を戻す</button>
+    <button class="btn on" type="button" data-mode="scale" aria-pressed="true">拡縮</button>
+    <button class="btn" type="button" data-mode="rotate" aria-pressed="false">回転</button>
     <button class="btn" id="flip" type="button" aria-pressed="false">左右反転</button>
+    <button class="btn" id="lock" type="button" aria-pressed="false">固定</button>
     <button class="btn" id="diff" type="button" aria-pressed="false">差分</button>
-    <button class="btn" id="switch" type="button">カメラ切替</button>
-    <button class="btn" id="shot" type="button">撮影</button>
+    <button class="btn" id="reset" type="button">位置を戻す</button>
     <button class="btn" id="hide" type="button">隠す</button>
   </div>
   <div class="slider">
@@ -98,7 +99,8 @@
   // 重ねた画像の位置・拡大率・回転
   let tx = 0, ty = 0, scale = 1, rot = 0;
   let locked = false, flipped = false;
-  let facing = 'environment';
+  let mode = 'scale'; // 2本指の動き: scale=拡縮だけ / rotate=回転だけ
+  const facing = 'environment';
   let stream = null, imgUrl = null;
 
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -222,8 +224,12 @@
       const p = a[0], q = a[1];
       const mx = (p.x + q.x) / 2, my = (p.y + q.y) / 2;
       const cx = stage.clientWidth / 2, cy = stage.clientHeight / 2;
-      scale = clamp(g.s0 * Math.hypot(q.x - p.x, q.y - p.y) / g.d0, 0.05, 20);
-      rot = g.r0 + (Math.atan2(q.y - p.y, q.x - p.x) - g.a0);
+      scale = mode === 'rotate'
+        ? g.s0
+        : clamp(g.s0 * Math.hypot(q.x - p.x, q.y - p.y) / g.d0, 0.05, 20);
+      rot = mode === 'rotate'
+        ? g.r0 + (Math.atan2(q.y - p.y, q.x - p.x) - g.a0)
+        : g.r0;
       const c = Math.cos(rot), s = Math.sin(rot);
       tx = mx - cx - scale * (g.ux * c - g.uy * s);
       ty = my - cy - scale * (g.ux * s + g.uy * c);
@@ -257,6 +263,12 @@
     if (!locked) rebase();
   });
   $('reset').addEventListener('click', resetTransform);
+  const modeBtns = document.querySelectorAll('button[data-mode]');
+  modeBtns.forEach(b => b.addEventListener('click', () => {
+    mode = b.dataset.mode;
+    modeBtns.forEach(x => setOn(x, x === b));
+    rebase();
+  }));
   $('flip').addEventListener('click', e => {
     flipped = !flipped;
     ovimg.style.transform = flipped ? 'scaleX(-1)' : '';
@@ -266,10 +278,6 @@
     const on = !overlay.classList.contains('diff');
     overlay.classList.toggle('diff', on);
     setOn(e.currentTarget, on);
-  });
-  $('switch').addEventListener('click', () => {
-    facing = facing === 'environment' ? 'user' : 'environment';
-    startCamera();
   });
   $('alpha').addEventListener('input', e => {
     const v = Number(e.target.value);
