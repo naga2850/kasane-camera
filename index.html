@@ -94,11 +94,6 @@
     <input type="range" id="scaleBar" min="-300" max="300" step="1" value="0">
     <span class="val" id="scaleVal">100%</span>
   </div>
-  <div class="slider">
-    <span class="name">回転</span>
-    <input type="range" id="rotBar" min="-180" max="180" step="1" value="0">
-    <span class="val" id="rotVal">0°</span>
-  </div>
 </div>
 <button class="btn" id="show" type="button" hidden>メニュー</button>
 
@@ -109,7 +104,7 @@
   const stage = $('stage'), cam = $('cam'), overlay = $('overlay'), ovimg = $('ovimg');
   const msg = $('msg'), bar = $('bar'), showBtn = $('show');
   const scaleBar = $('scaleBar'), scaleVal = $('scaleVal');
-  const rotBar = $('rotBar'), rotVal = $('rotVal'), ovToggle = $('ovtoggle');
+  const ovToggle = $('ovtoggle');
 
   // 重ねた画像の位置・拡大率・回転
   let tx = 0, ty = 0, scale = 1, rot = 0;
@@ -130,18 +125,14 @@
     // 拡縮バーは対数：0 → 100%、+100 → 200%、-100 → 50%
     scaleBar.value = clamp(Math.round(Math.log2(scale) * 100), -300, 300);
     scaleVal.textContent = Math.round(scale * 100) + '%';
-    let deg = Math.round(rot * 180 / Math.PI);
-    deg = ((deg + 180) % 360 + 360) % 360 - 180;
-    rotBar.value = deg;
-    rotVal.textContent = deg + '°';
   }
 
-  // 画像がない・重ねを切っている・固定中は、拡縮と回転のバーを使えなくする
+  // 画像がない・重ねを切っている・固定中は、拡縮のバーを使えなくする
   function refreshOverlay() {
     overlay.style.display = (imgUrl && overlayOn) ? 'block' : 'none';
   }
   function refreshControls() {
-    scaleBar.disabled = rotBar.disabled = locked || !overlayOn || !imgUrl;
+    scaleBar.disabled = locked || !overlayOn || !imgUrl;
   }
 
   /* ---------- カメラ ---------- */
@@ -327,14 +318,9 @@
     refreshControls();
     rebase();
   });
-  // バーで拡縮・回転（画像の中心を軸に変わる）
+  // バーで拡縮（画像の中心を軸に変わる）
   scaleBar.addEventListener('input', e => {
     scale = Math.pow(2, Number(e.target.value) / 100);
-    apply();
-    rebase();
-  });
-  rotBar.addEventListener('input', e => {
-    rot = Number(e.target.value) * Math.PI / 180;
     apply();
     rebase();
   });
