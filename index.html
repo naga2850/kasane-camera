@@ -50,9 +50,11 @@
     background: #2a2a2a; color: #fff; font-size: 14px; font-family: inherit; cursor: pointer;
   }
   .btn.on { background: #1f6feb; border-color: #1f6feb; }
-  .slider { display: flex; align-items: center; gap: 10px; margin-top: 10px; font-size: 14px; }
+  .slider { display: flex; align-items: center; gap: 10px; margin-top: 8px; font-size: 14px; }
+  .slider .name { width: 3.2em; }
   .slider input { flex: 1; min-width: 0; }
-  #alphaVal { width: 3.2em; text-align: right; }
+  .slider input:disabled { opacity: .4; }
+  .slider .val { width: 3.6em; text-align: right; }
   #show {
     position: fixed; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); z-index: 5;
     min-height: 44px; padding: 0 16px; opacity: .85;
@@ -73,6 +75,7 @@
     <button class="btn" id="shot" type="button">撮影</button>
     <label class="btn" for="file">画像を選ぶ</label>
     <input type="file" id="file" accept="image/*" hidden>
+    <button class="btn on" id="ovtoggle" type="button" aria-pressed="true">重ね表示</button>
     <button class="btn on" type="button" data-mode="scale" aria-pressed="true">拡縮</button>
     <button class="btn" type="button" data-mode="rotate" aria-pressed="false">回転</button>
     <button class="btn" id="flip" type="button" aria-pressed="false">左右反転</button>
@@ -82,9 +85,19 @@
     <button class="btn" id="hide" type="button">隠す</button>
   </div>
   <div class="slider">
-    <span>透明度</span>
+    <span class="name">透明度</span>
     <input type="range" id="alpha" min="0" max="100" value="50">
-    <span id="alphaVal">50%</span>
+    <span class="val" id="alphaVal">50%</span>
+  </div>
+  <div class="slider">
+    <span class="name">拡縮</span>
+    <input type="range" id="scaleBar" min="-300" max="300" step="1" value="0">
+    <span class="val" id="scaleVal">100%</span>
+  </div>
+  <div class="slider">
+    <span class="name">回転</span>
+    <input type="range" id="rotBar" min="-180" max="180" step="1" value="0">
+    <span class="val" id="rotVal">0°</span>
   </div>
 </div>
 <button class="btn" id="show" type="button" hidden>メニュー</button>
@@ -95,10 +108,12 @@
   const $ = id => document.getElementById(id);
   const stage = $('stage'), cam = $('cam'), overlay = $('overlay'), ovimg = $('ovimg');
   const msg = $('msg'), bar = $('bar'), showBtn = $('show');
+  const scaleBar = $('scaleBar'), scaleVal = $('scaleVal');
+  const rotBar = $('rotBar'), rotVal = $('rotVal'), ovToggle = $('ovtoggle');
 
   // 重ねた画像の位置・拡大率・回転
   let tx = 0, ty = 0, scale = 1, rot = 0;
-  let locked = false, flipped = false;
+  let locked = false, flipped = false, overlayOn = true;
   let mode = 'scale'; // 2本指の動き: scale=拡縮だけ / rotate=回転だけ
   const facing = 'environment';
   let stream = null, imgUrl = null;
@@ -111,6 +126,22 @@
   function apply() {
     overlay.style.transform =
       `translate(${tx}px, ${ty}px) rotate(${rot}rad) scale(${scale})`;
+    // 指で動かしたときも、バーの位置と数字を合わせる
+    // 拡縮バーは対数：0 → 100%、+100 → 200%、-100 → 50%
+    scaleBar.value = clamp(Math.round(Math.log2(scale) * 100), -300, 300);
+    scaleVal.textContent = Math.round(scale * 100) + '%';
+    let deg = Math.round(rot * 180 / Math.PI);
+    deg = ((deg + 180) % 360 + 360) % 360 - 180;
+    rotBar.value = deg;
+    rotVal.textContent = deg + '°';
+  }
+
+  // 画像がない・重ねを切っている・固定中は、拡縮と回転のバーを使えなくする
+  function refreshOverlay() {
+    overlay.style.display = (imgUrl && overlayOn) ? 'block' : 'none';
+  }
+  function refreshControls() {
+    scaleBar.disabled = rotBar.disabled = locked || !overlayOn || !imgUrl;
   }
 
   /* ---------- カメラ ---------- */
@@ -161,13 +192,17 @@
     if (imgUrl) URL.revokeObjectURL(imgUrl);
     imgUrl = URL.createObjectURL(f);
     ovimg.src = imgUrl;
-    overlay.style.display = 'block';
+    overlayOn = true;
+    setOn(ovToggle, true);
+    refreshOverlay();
+    refreshControls();
     resetTransform();
     e.target.value = '';
   });
   ovimg.addEventListener('error', () => {
-    overlay.style.display = 'none';
     imgUrl = null;
+    refreshOverlay();
+    refreshControls();
     showMsg('この画像は読み込めませんでした。JPEGかPNGの画像で試してください。');
   });
 
@@ -214,7 +249,7 @@
   stage.addEventListener('pointermove', e => {
     if (!pts.has(e.pointerId)) return;
     pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    if (locked || !imgUrl || !g) return;
+    if (locked || !imgUrl || !overlayOn || !g) return;
 
     const a = [...pts.values()];
     if (g.type === 1 && a.length === 1) {
@@ -245,7 +280,7 @@
 
   // PCで試すとき用：マウスのホイールで拡大縮小
   stage.addEventListener('wheel', e => {
-    if (locked || !imgUrl) return;
+    if (locked || !imgUrl || !overlayOn) return;
     e.preventDefault();
     scale = clamp(scale * (e.deltaY < 0 ? 1.06 : 1 / 1.06), 0.05, 20);
     apply();
@@ -260,6 +295,7 @@
   $('lock').addEventListener('click', e => {
     locked = !locked;
     setOn(e.currentTarget, locked);
+    refreshControls();
     if (!locked) rebase();
   });
   $('reset').addEventListener('click', resetTransform);
@@ -284,6 +320,24 @@
     overlay.style.opacity = v / 100;
     $('alphaVal').textContent = v + '%';
   });
+  ovToggle.addEventListener('click', () => {
+    overlayOn = !overlayOn;
+    setOn(ovToggle, overlayOn);
+    refreshOverlay();
+    refreshControls();
+    rebase();
+  });
+  // バーで拡縮・回転（画像の中心を軸に変わる）
+  scaleBar.addEventListener('input', e => {
+    scale = Math.pow(2, Number(e.target.value) / 100);
+    apply();
+    rebase();
+  });
+  rotBar.addEventListener('input', e => {
+    rot = Number(e.target.value) * Math.PI / 180;
+    apply();
+    rebase();
+  });
   $('hide').addEventListener('click', () => { bar.hidden = true; showBtn.hidden = false; });
   showBtn.addEventListener('click', () => { bar.hidden = false; showBtn.hidden = true; });
 
@@ -307,6 +361,8 @@
     }, 'image/jpeg', 0.92);
   });
 
+  apply();
+  refreshControls();
   startCamera();
   keepAwake();
 })();
